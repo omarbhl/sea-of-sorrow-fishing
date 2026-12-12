@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://omarbhl.github.io/sea-of-sorrow-fishing/sitemap.xml
