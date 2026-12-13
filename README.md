@@ -16,7 +16,7 @@ each one, and import your progress straight from your save file.
 ![HTML CSS JS](https://img.shields.io/badge/HTML%20%2F%20CSS%20%2F%20JS-no%20build%20step-c9a86a?style=flat-square)
 ![Fan-made](https://img.shields.io/badge/fan--made-not%20affiliated-a93226?style=flat-square)
 
-<img src="og-image.png" alt="Sea of Sorrow Fishing Checklist preview" width="720">
+<img src="og-image-65df97c3e00e.png" alt="Sea of Sorrow Fishing Checklist preview" width="720">
 
 </div>
 
@@ -123,7 +123,8 @@ images/
   fish/             Per fish: <id>-icon.webp and <id>-shot.webp (120 files)
   maps/             Per fish location map: <id>.webp (60 files)
   ui/               Hornet art, lure icons, Memory Locket
-og-image.png        Social preview image
+og-image.png        Source social preview image
+og-image-*.png      Versioned image used by social previews
 robots.txt          Crawler rules with sitemap pointer
 sitemap.xml         Sitemap for search engines
 ```
