@@ -86,6 +86,18 @@ Deliver new species to Saltservant Scratch at Saltbreak Manor:
 > Work region by region within each lure type to reduce backtracking.
 > Use **Group by spot** and **Missing** to finish nearby fishing spots before moving on.
 
+Standard Lures cannot be used in lava. Shardfin is confirmed in the Far Fields
+Fourth Chorus arena lava with the Lava Lure; Smelg uses the Lava Lure in the
+Cauldron, Underworks. Scutter is confirmed in Shellwood with Standard.
+Grand Sea Gel uses Standard, confirmed by Zemira's comment, with its location
+unchanged. Online cross-checking now supports Skurklin in the Fourth Chorus
+arena lava with the Lava Lure. Chask also has a Standard-lure route in Moss
+Grotto water; its Lava-lure route remains valid in lava.
+
+See the [location evidence review](docs/fishing-evidence.md) for the accepted
+alternate locations and sources. Whitewing's exact Sprintmaster Swift cave
+location remains unconfirmed; Pale Lake is the recommended route.
+
 ## Run locally
 
 Open `index.html`. That is it.
@@ -137,7 +149,8 @@ map for your own screenshot, replace that one file. No code change needed.
 
 Fan-made checklist, **not affiliated with Team Cherry**. Hollow Knight,
 Silksong, Hornet, and all game art belong to Team Cherry. Fish and location data and icons via [Game Checklists](https://game-checklists.com/silksong/all-fish.html).
-Launch-week guides disagree on three lures; those fish are flagged in the app.
+Unconfirmed alternate locations are flagged separately from supported routes.
+The current reviewed example is Whitewing's exact Sprintmaster Swift cave pool.
 
 ## License
 

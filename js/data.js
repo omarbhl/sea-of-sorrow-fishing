@@ -18,8 +18,9 @@ const MILESTONES = [
   { count: 60, reward: "Reeler's Memento and Angler achievement", short: "Reeler's Memento" },
 ];
 
-// All 60 Reelbugs in journal order. Lure split verified 2026-12-13:
-// 46 Standard, 9 Lava (Skurklin and Smelg included), 5 Lifeblood.
+// All 60 Reelbugs in journal order. Lure options overlap for Chask:
+// 47 Standard, 9 Lava, 5 Lifeblood; still 60 distinct species.
+// Evidence for the reviewed locations is recorded in docs/fishing-evidence.md.
 const FISH = [
   { id: "spindlefin", num: 1, name: "Spindlefin", spot: "The Pillars and Twin Isles",
     location: "The Pillars, or Twin Isles shore / submarine spot", lures: ["standard"], area: "sea", unconfirmed: null },
@@ -62,15 +63,16 @@ const FISH = [
   { id: "plasmamor", num: 20, name: "Plasmamor", spot: "Drowned Depths upper pools",
     location: "Drowned Depths, centre calm water / any water", lures: ["lifeblood"], area: "sea", unconfirmed: null },
   { id: "grand-sea-gel", num: 21, name: "Grand Sea Gel", spot: "Drowned Depths deepest pool",
+    // Standard lure confirmed by Zemira's comment; location unchanged.
     location: "Drowned Depths, deepest / underground pool", lures: ["standard"], area: "sea", unconfirmed: null },
   { id: "ladys-veil", num: 22, name: "Lady's Veil", spot: "Drowned Depths deepest pool",
     location: "Drowned Depths, deepest / underground pool", lures: ["standard"], area: "sea", unconfirmed: null },
   { id: "mosspuggle", num: 23, name: "Mosspuggle", spot: "Moss Grotto bottom",
-    location: "Moss Grotto, very bottom left room. One guide adds the Wormways", lures: ["standard"], area: "base", unconfirmed: null },
+    location: "Moss Grotto, bottom-left pool; also Wormways waters", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "pendralin", num: 24, name: "Pendralin", spot: "Moss Grotto bottom",
-    location: "Moss Grotto, very bottom left room. One guide adds Weavenest Atla", lures: ["standard"], area: "base", unconfirmed: null },
+    location: "Moss Grotto, bottom-left pool; also Weavenest Atla waters", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "chask", num: 25, name: "Chask", spot: "The Marrow lava",
-    location: "The Marrow lava pools / lake. One guide says Moss Grotto", lures: ["lava"], area: "base", unconfirmed: null },
+    location: "The Marrow lava (Lava Lure); Moss Grotto water (Standard Lure)", lures: ["standard", "lava"], area: "base", unconfirmed: null },
   { id: "marrowmunda", num: 26, name: "Marrowmunda", spot: "The Marrow lava",
     location: "The Marrow bottom lava pools, or Deep Docks lava", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "borne", num: 27, name: "Borne", spot: "The Marrow lava",
@@ -82,7 +84,7 @@ const FISH = [
   { id: "lavaslig", num: 30, name: "Lavaslig", spot: "Deep Docks lava",
     location: "Deep Docks lava pools", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "skurklin", num: 31, name: "Skurklin", spot: "Far Fields",
-    location: "Far Fields, Fourth Chorus boss arena / lava pools", lures: ["lava"], area: "base", unconfirmed: null },
+    location: "Far Fields, lava lake in the Fourth Chorus boss arena", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "salornia", num: 32, name: "Salornia", spot: "Far Fields",
     location: "Far Fields, Sprintmaster Swift race arena / cave", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "greyleaf", num: 33, name: "Greyleaf", spot: "Greymoor",
@@ -106,9 +108,9 @@ const FISH = [
   { id: "engel", num: 42, name: "Engel", spot: "High Halls",
     location: "High Halls, high-placed / upper tower waters only", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "smelg", num: 43, name: "Smelg", spot: "Underworks Cauldron",
-    location: "The Underworks, the Cauldron", lures: ["lava"], area: "base", unconfirmed: null },
-  { id: "shardfin", num: 44, name: "Shardfin", spot: "Far Fields and Underworks",
-    location: "Far Fields Fourth Chorus arena lava, or Underworks Cauldron", lures: ["lava"], area: "base", unconfirmed: null },
+    location: "The Cauldron, Underworks", lures: ["lava"], area: "base", unconfirmed: null },
+  { id: "shardfin", num: 44, name: "Shardfin", spot: "Far Fields",
+    location: "Far Fields, Fourth Chorus boss arena lava", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "crust-urchin", num: 45, name: "Crust Urchin", spot: "The Slab",
     location: "The Slab, crust section", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "okara-kara", num: 46, name: "Okara-kara", spot: "Mount Fay",
@@ -118,9 +120,9 @@ const FISH = [
   { id: "mnemonodite", num: 48, name: "Mnemonodite", spot: "Mount Fay",
     location: "Mount Fay Brightvein cave / pools up top", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "scutter", num: 49, name: "Scutter", spot: "Shellwood",
-    location: "Shellwood left of Bell Beast station, Wisp Thicket, or Sinner's Road lower pools", lures: ["standard"], area: "base", unconfirmed: null },
+    location: "Shellwood", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "mucklip", num: 50, name: "Mucklip", spot: "Bilewater",
-    location: "Bilewater main tall pool room, or Sinner's Road lower pools (sources differ)", lures: ["standard"], area: "base", unconfirmed: null },
+    location: "Muckmaggot-infested waters in Bilewater or Sinner's Road", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "squittle", num: 51, name: "Squittle", spot: "Bilewater",
     location: "Bilewater main / lower maggot pools, tall pool room", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "morg", num: 52, name: "Morg", spot: "Bilewater",
@@ -134,7 +136,7 @@ const FISH = [
   { id: "gorrag", num: 56, name: "Gorrag", spot: "Putrified Ducts",
     location: "Putrified Ducts right part / lower pools only", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "whitewing", num: 57, name: "Whitewing", spot: "Pale Lake",
-    location: "Pale Lake, Fleatopia. Also reported in Sprintmaster Swift's cave", lures: ["standard"], area: "base", unconfirmed: null },
+    location: "Pale Lake, Fleatopia", lures: ["standard"], area: "base", unconfirmed: "Alternate location unconfirmed: Sprintmaster Swift's cave. Sources support a broader Far Fields alternative, but the exact cave pool still needs direct catch evidence. Use Pale Lake for the supported route." },
   { id: "fleur", num: 58, name: "Fleur", spot: "Pale Lake",
     location: "Pale Lake / Fleatopia", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "floonid", num: 59, name: "Floonid", spot: "Pale Lake",
@@ -181,6 +183,8 @@ const GUIDE = {
     items: [
       "Recommended order: catch all Standard-lure fish first, then Lava, then Lifeblood. Standard catches alone can take you past the 22- and 36-species rewards.",
       "Work region by region within each lure type to reduce backtracking. Use Group by spot and the Missing filter to finish nearby fishing spots before moving on.",
+      "Standard Lures cannot be used in lava. Use the Lava Lure for lava fishing.",
+      "Chask has two routes: Standard Lure in Moss Grotto water, or Lava Lure in The Marrow lava. Standard Lures still cannot be cast into lava.",
       "Scradlug: only below the Slubberlug platforms in Bilewater.",
       "Squarb: Greymoor Craw Lake, not the Bellway pool. Ooglig: Wisp Thicket left pool only.",
       "Grand Sea Gel and Lady's Veil: deepest Drowned Depths pool.",

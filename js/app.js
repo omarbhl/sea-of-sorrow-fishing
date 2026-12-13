@@ -350,7 +350,7 @@ function esc(value) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// One badge per lure. Lure split: 46 Standard, 9 Lava, 5 Lifeblood.
+// One badge per supported lure; Chask has different options for water and lava.
 function lureBadgesHtml(fish, iconSize) {
   return fish.lures.map((lure) => `<span class="lure-badge">
     <img src="${LURE_ICON[lure]}" alt="" aria-hidden="true" width="${iconSize}" height="${iconSize}" loading="lazy">
@@ -717,7 +717,7 @@ function renderFishDialog() {
           ${fish.lures.map((lure) => `<span class="lure-badge"><img src="${LURE_ICON[lure]}" alt="" aria-hidden="true" width="20" height="20">${LURE_LABEL[lure]}</span>`).join("")}
           <span class="area-badge">${fish.area === "sea" ? "Sea of Sorrow" : "Base game"}</span>
         </p>
-        ${fish.unconfirmed ? `<p class="unconfirmed-box">${icon("alert")}<span><strong>Stuck on this one?</strong> ${esc(fish.unconfirmed)}</span></p>` : ""}
+        ${fish.unconfirmed ? `<p class="unconfirmed-box">${icon("alert")}<span><strong>Unconfirmed detail</strong> ${esc(fish.unconfirmed)}</span></p>` : ""}
       </div>
       <button type="button" class="btn ${caught ? "btn-outline" : ""} mark-btn" data-mark="${fish.id}" aria-pressed="${caught}">
         ${caught ? "Caught. Tap to untick" : "Mark as caught"}
@@ -791,8 +791,14 @@ function renderGuideDialog() {
   } else if (guideTab === "sources") {
     panel = `<div class="sources-panel">
       <p>Fan-made checklist, not affiliated with Team Cherry. Game art belongs to Team Cherry.
-        Fish data, icons, screenshots and maps via Game Checklists. Lures verified:
-        46 Standard, 9 Lava, 5 Lifeblood.</p>
+        Fish data, icons, screenshots and maps via Game Checklists. Lure options:
+        ${FISH.filter((fish) => fish.lures.includes("standard")).length} Standard,
+        ${FISH.filter((fish) => fish.lures.includes("lava")).length} Lava,
+        ${FISH.filter((fish) => fish.lures.includes("lifeblood")).length} Lifeblood across 60 species.
+        Chask supports Standard in water and Lava in lava. Whitewing's exact Swift cave location remains unconfirmed.</p>
+      <p>Reviewed locations were cross-checked with the
+        <a href="https://hollowknight.wiki/w/Reelbugs" target="_blank" rel="noopener noreferrer">Hollow Knight Wiki</a>
+        and a <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3562089042&amp;l=english" target="_blank" rel="noopener noreferrer">Steam community guide</a>.</p>
       <p>Your ticks live in this browser only. Read from save decrypts your save file on your
         device, nothing is uploaded and your save is never modified.</p>
       <div class="sources-import">

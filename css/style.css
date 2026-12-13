@@ -638,6 +638,8 @@ button.guide-row:hover { border-color: rgba(201, 168, 106, 0.65); }
 .sources-panel { display: flex; flex: 1; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; }
 @media (min-width: 640px) { .sources-panel { font-size: 17px; } }
 .sources-panel p { margin: 0; }
+.sources-panel { min-height: 0; overflow-y: auto; }
+.sources-panel a { color: var(--teal); text-underline-offset: 3px; }
 .sources-import { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
 .sources-import p { margin: 8px 0 0; font-size: 15px; color: var(--dim); }
 
