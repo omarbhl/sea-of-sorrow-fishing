@@ -7,7 +7,6 @@
 // ======================================================================
 
 const STORAGE_KEY = "sea-of-sorrow-fishing:v1";
-const FILTER_IDS = ["all", "missing", "caught", "standard", "lava", "lifeblood", "sea", "base"];
 
 function defaultState() {
   return {
@@ -15,6 +14,8 @@ function defaultState() {
     mappingCorrections: {},
     view: "spot",
     filter: "all",
+    lure: "all",
+    region: "all",
     guideChecks: [],
     hintDismissed: false,
     lastImport: null,
@@ -23,44 +24,105 @@ function defaultState() {
 
 // Stored data is untrusted (old versions, hand edits), so every field is
 // validated and anything unknown falls back to the default.
+let storageWarning = "";
+let storageDirty = false;
+let storageSaved = false;
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function normalizeState(parsed) {
+  if (!isRecord(parsed)) throw new Error("Invalid saved progress");
+  const validChecks = new Set(Object.values(GUIDE).flatMap((tab) =>
+    tab.checkPrefix ? tab.items.map((_, i) => `${tab.checkPrefix}-${i}`) : []));
+  const lastImport = parsed.lastImport;
+  return {
+    caught: Array.isArray(parsed.caught)
+      ? [...new Set(parsed.caught.filter((id) => FISH_BY_ID.has(id)))] : [],
+    mappingCorrections: isRecord(parsed.mappingCorrections)
+      ? Object.fromEntries(Object.entries(parsed.mappingCorrections)
+          .filter(([key, id]) => !["__proto__", "constructor", "prototype"].includes(key) && FISH_BY_ID.has(id))) : {},
+    view: parsed.view === "journal" ? "journal" : "spot",
+    filter: ["missing", "caught"].includes(parsed.filter) ? parsed.filter : "all",
+    lure: ["standard", "lava", "lifeblood"].includes(parsed.lure) ? parsed.lure
+      : ["standard", "lava", "lifeblood"].includes(parsed.filter) ? parsed.filter : "all",
+    region: ["sea", "base"].includes(parsed.region) ? parsed.region
+      : ["sea", "base"].includes(parsed.filter) ? parsed.filter : "all",
+    guideChecks: Array.isArray(parsed.guideChecks)
+      ? [...new Set(parsed.guideChecks.filter((id) => validChecks.has(id)))] : [],
+    hintDismissed: parsed.hintDismissed === true,
+    lastImport: isRecord(lastImport) && typeof lastImport.slot === "string" &&
+      typeof lastImport.at === "string" && Number.isFinite(Date.parse(lastImport.at)) &&
+      Number.isInteger(lastImport.count) && lastImport.count >= 0 && lastImport.count <= FISH.length
+      ? { at: lastImport.at, slot: lastImport.slot, count: lastImport.count } : null,
+  };
+}
 function loadState() {
+  storageWarning = "";
+  storageSaved = false;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    return {
-      caught: Array.isArray(parsed.caught) ? parsed.caught.filter((id) => FISH_BY_ID.has(id)) : [],
-      mappingCorrections:
-        parsed.mappingCorrections && typeof parsed.mappingCorrections === "object"
-          ? parsed.mappingCorrections : {},
-      view: parsed.view === "journal" ? "journal" : "spot",
-      filter: FILTER_IDS.includes(parsed.filter) ? parsed.filter : "all",
-      guideChecks: Array.isArray(parsed.guideChecks)
-        ? parsed.guideChecks.filter((id) => typeof id === "string") : [],
-      hintDismissed: parsed.hintDismissed === true,
-      lastImport: parsed.lastImport || null,
-    };
+    const state = normalizeState(parsed);
+    storageSaved = true;
+    return state;
   } catch {
+    storageWarning = "Saved progress could not be read. Changes will stay in this tab until they can be saved. Read from save to restore your catches.";
     return defaultState();
   }
 }
 
 // The shared store. state is persisted; the rest is session-only UI state
-// (search text, phone search, undo snapshot) that should not survive reload.
+// (search text and phone search) that should not survive reload.
 const store = {
   state: loadState(),
   search: "",
   phoneSearchOpen: false,
-  undoCaught: null,
+  refineOpen: false,
+  undoImport: null,
+  importNotice: "",
 };
 
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store.state));
+    storageDirty = false;
+    storageWarning = "";
+    storageSaved = true;
+    renderStorageStatus();
+    return true;
   } catch {
-    // Private mode or full storage: the session still works, ticks just
-    // do not persist. Failing silently beats crashing the checklist.
+    storageDirty = true;
+    storageWarning = "Progress could not be saved in this browser. Keep this tab open and enable site storage or free up space, then retry.";
+    renderStorageStatus();
+    return false;
   }
+}
+
+// Page warnings survive app renders; a copy inside open dialogs stays accessible.
+function renderStorageStatus() {
+  document.querySelectorAll("[data-save-status]").forEach((status) => {
+    status.innerHTML = saveStatusContent();
+    status.classList.toggle("unsaved", Boolean(storageWarning));
+    const retry = status.querySelector("button");
+    if (retry) retry.addEventListener("click", saveState);
+  });
+  document.querySelectorAll(".storage-status").forEach((banner) => banner.remove());
+  if (!storageWarning) return;
+  const parents = [document.body, ...document.querySelectorAll("dialog[open]")];
+  for (const parent of parents) {
+    const banner = document.createElement("div");
+    banner.className = "panel-gold storage-status";
+    banner.setAttribute("role", "alert");
+    banner.innerHTML = `<p>${esc(storageWarning)}</p><button type="button" class="btn btn-outline">Retry saving</button>`;
+    banner.querySelector("button").addEventListener("click", saveState);
+    parent.appendChild(banner);
+  }
+}
+
+function saveStatusContent() {
+  return `${icon(storageWarning ? "alert" : "check")}<span>${storageWarning ? "Unsaved progress" : storageSaved ? "Saved in this browser" : "Progress stays in this browser"}</span>${storageWarning ? '<button type="button" class="save-retry" data-retry-save>Retry</button>' : ""}`;
+}
+function saveStatusHtml() {
+  return `<div class="journal-save${storageWarning ? " unsaved" : ""}" data-save-status role="status">${saveStatusContent()}</div>`;
 }
 
 const caughtSet = () => new Set(store.state.caught);
@@ -72,6 +134,7 @@ const caughtSet = () => new Set(store.state.caught);
 
 // Shown in the import dialog so players can find their save.
 const SAVE_PATH = "\"%USERPROFILE%\\AppData\\LocalLow\\Team Cherry\\Hollow Knight Silksong\"";
+
 const AES = (() => {
   const exp = new Uint8Array(512), log = new Uint8Array(256);
   let x = 1;
@@ -145,7 +208,7 @@ const AES = (() => {
         out.set(decryptBlock(data.slice(i, i + 16), w), i);
       }
       const pad = out[out.length - 1];
-      if (pad < 1 || pad > 16) throw new Error("bad padding");
+      if (pad < 1 || pad > 16 || !out.slice(-pad).every((byte) => byte === pad)) throw new Error("bad padding");
       return out.slice(0, out.length - pad);
     },
   };
@@ -177,7 +240,7 @@ function unwrapToPlayerData(root) {
   let current = root;
   for (let depth = 0; depth < 5; depth++) {
     if (!current || typeof current !== "object" || Array.isArray(current)) break;
-    if (current.playerData && typeof current.playerData === "object") return current.playerData;
+    if (isRecord(current.playerData)) return current.playerData;
     if (typeof current.data === "string") {
       current = decryptDat(Uint8Array.from(atob(current.data), (c) => c.charCodeAt(0)));
       continue;
@@ -210,8 +273,8 @@ function parseSaveBytes(bytes, fileName, mappingCorrections = {}) {
   const push = (codename, status, amount) => {
     if (seen.has(codename)) return;
     seen.add(codename);
-    const corrected = mappingCorrections[codename];
-    const mapped = CODENAME_MAP[codename];
+    const corrected = Object.hasOwn(mappingCorrections, codename) ? mappingCorrections[codename] : null;
+    const mapped = Object.hasOwn(CODENAME_MAP, codename) ? CODENAME_MAP[codename] : null;
     entries.push({
       codename, status, amount,
       fishId: corrected && FISH_BY_ID.has(corrected) ? corrected : mapped ? mapped[0] : null,
@@ -221,24 +284,23 @@ function parseSaveBytes(bytes, fileName, mappingCorrections = {}) {
   const list = (container) =>
     container && Array.isArray(container.savedData) ? container.savedData : [];
   for (const e of list(pd.ReelbugsDeposited)) {
-    if (typeof e.Name === "string") push(e.Name.replace(/^Reelbug\s+/, ""), "deposited", 1);
+    if (!isRecord(e) || typeof e.Name !== "string") continue;
+    // Only entries actually deposited count. A save can list a species
+    // here with IsDeposited false (seen on the board, not delivered),
+    // and counting those inflates the total.
+    if (!e.Data || e.Data.IsDeposited !== true) continue;
+    push(e.Name.replace(/^Reelbug\s+/, ""), "deposited", 1);
   }
   for (const e of list(pd.Collectables)) {
-    if (typeof e.Name !== "string" || !e.Name.startsWith("Reelbug ")) continue;
+    if (!isRecord(e) || typeof e.Name !== "string" || !e.Name.startsWith("Reelbug ")) continue;
+    // Amount is the bag count. Amount 0 means caught before, deposited
+    // or not, but not in the bag now, so it must not tick anything.
+    // AmountWhileHidden is not a bag count and is ignored on purpose.
     const amount = e.Data && typeof e.Data.Amount === "number" ? e.Data.Amount : 0;
     if (amount > 0) push(e.Name.replace(/^Reelbug\s+/, ""), "held", amount);
   }
-  if (entries.length === 0) {
-    const blob = JSON.stringify(pd).toLowerCase();
-    for (const fish of FISH) {
-      if (blob.includes(fish.name.toLowerCase())) {
-        entries.push({ codename: fish.name, status: "held", amount: 1, fishId: fish.id, confidence: "probable" });
-      }
-    }
-    if (entries.length > 0) {
-      warnings.push("No Reelbug fields found, matched fish names in the file instead. Check the list before applying.");
-    }
-  }
+  // No name-matching fallback: fish names appear in journals and quest
+  // text, so matching them in the raw file ticks fish never caught.
   const version = typeof pd.version === "string" ? pd.version : null;
   if (entries.length === 0) {
     warnings.push(version && version.startsWith("1.0")
@@ -252,6 +314,7 @@ function parseSaveBytes(bytes, fileName, mappingCorrections = {}) {
     version,
     completion: typeof pd.completionPercentage === "number" ? pd.completionPercentage : null,
     hasLavaLure: pd.hasLavaLure === true,
+    hasLifebloodLure: pd.HasLocketLure === true,
     entries,
     depositedCount: entries.filter((e) => e.status === "deposited").length,
     heldCount: entries.filter((e) => e.status === "held").length,
@@ -277,7 +340,6 @@ const ICONS = {
   right: '<path d="m9 18 6-6-6-6"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
 };
 function icon(name, cls) {
   return `<svg class="icon ${cls || ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -288,7 +350,7 @@ function esc(value) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// One badge per lure. Three fish list two lures because guides disagree.
+// One badge per lure. Lure split: 46 Standard, 9 Lava, 5 Lifeblood.
 function lureBadgesHtml(fish, iconSize) {
   return fish.lures.map((lure) => `<span class="lure-badge">
     <img src="${LURE_ICON[lure]}" alt="" aria-hidden="true" width="${iconSize}" height="${iconSize}" loading="lazy">
@@ -306,7 +368,9 @@ function visibleFish() {
   const caught = caughtSet();
   const q = store.search.trim().toLowerCase().replace(/^#/, "");
   return FISH.filter((fish) => {
-    if (!matchesFilter(fish, store.state.filter, caught)) return false;
+    if (!matchesFilter(fish, store.state.filter, caught) ||
+        !matchesFilter(fish, store.state.lure, caught) ||
+        !matchesFilter(fish, store.state.region, caught)) return false;
     if (!q) return true;
     return `${fish.name} ${fish.spot} ${fish.location} ${fish.num} #${fish.num}`.toLowerCase().includes(q);
   });
@@ -357,6 +421,7 @@ function progressPanelHtml(caughtCount) {
       <p class="progress-left">${left} left</p></div>
     </div>
     ${threadHtml(caughtCount, false)}
+    ${saveStatusHtml()}
     <ul class="milestones">${rows}</ul>
   </section>`;
 }
@@ -372,21 +437,26 @@ function progressCompactHtml(caughtCount) {
       <p class="progress-compact-pct">${percent}%</p>
       <p class="progress-compact-left">${60 - caughtCount} left</p>
       ${nextHtml}
-    </div>${threadHtml(caughtCount, true)}
+    </div>${threadHtml(caughtCount, true)}${saveStatusHtml()}
   </section>`;
 }
-const FILTERS = [
-  ["all", "All"], ["missing", "Missing"], ["caught", "Caught"],
-  ["standard", "Standard"], ["lava", "Lava"], ["lifeblood", "Lifeblood"],
-  ["sea", "Sea"], ["base", "Base"],
-];
+const FILTERS = [["all", "All"], ["missing", "Missing"], ["caught", "Caught"]];
 function filterButtonHtml(id, label) {
   const caught = caughtSet();
-  const count = FISH.filter((f) => matchesFilter(f, id, caught)).length;
-  const lureImg = LURE_ICON[id]
-    ? `<img src="${LURE_ICON[id]}" alt="" aria-hidden="true" width="20" height="20" loading="lazy">` : "";
+  const count = FISH.filter((fish) => matchesFilter(fish, id, caught) &&
+    matchesFilter(fish, store.state.lure, caught) && matchesFilter(fish, store.state.region, caught)).length;
   return `<button type="button" class="filter-btn" data-filter="${id}" aria-pressed="${store.state.filter === id}">
-    ${lureImg}<span class="f-label">${label}</span><span class="f-count">${count}</span></button>`;
+    <span class="f-label">${label}</span><span class="f-count">${count}</span></button>`;
+}
+function refineFiltersHtml(phone) {
+  const prefix = phone ? "phone" : "desktop";
+  const select = (field, label, options) => `<label class="refine-field" for="${prefix}-${field}">${label}
+    <select id="${prefix}-${field}" data-refine="${field}">${options.map(([id, name]) =>
+      `<option value="${id}"${store.state[field] === id ? " selected" : ""}>${name}</option>`).join("")}</select></label>`;
+  return `<div class="refine-grid">
+    ${select("lure", "Lure", [["all", "Any lure"], ["standard", "Standard"], ["lava", "Lava"], ["lifeblood", "Lifeblood"]])}
+    ${select("region", "Region", [["all", "Every region"], ["sea", "Sea of Sorrow"], ["base", "Base game"]])}
+  </div>`;
 }
 function viewToggleHtml(phone) {
   const modes = phone ? [["journal", "Journal"], ["spot", "By spot"]] : [["journal", "Journal order"], ["spot", "Group by spot"]];
@@ -398,17 +468,23 @@ function filterPanelHtml(showing) {
   return `<section class="panel filter-panel" aria-label="Fish filters">
     <div class="filter-head"><h2>Filter the journal</h2>
     <p class="filter-showing" aria-live="polite">Showing ${showing} of 60</p></div>
-    <div class="filter-grid" role="group" aria-label="Filter fish">
+    <div class="filter-grid" role="group" aria-label="Catch status">
       ${FILTERS.map(([id, label]) => filterButtonHtml(id, label)).join("")}
     </div>
+    ${refineFiltersHtml(false)}
     <p class="view-label">View</p>${viewToggleHtml(false)}
   </section>`;
 }
 function phoneFilterHtml() {
+  const active = store.state.lure !== "all" || store.state.region !== "all";
   return `<div class="phone-filter-row">
-    <div class="chip-row" role="group" aria-label="Filter fish">
+    <div class="chip-row" role="group" aria-label="Catch status">
       ${FILTERS.map(([id, label]) => filterButtonHtml(id, label)).join("")}
-    </div>${viewToggleHtml(true)}
+    </div>
+    <details class="phone-refine" data-phone-refine${store.refineOpen ? " open" : ""}>
+      <summary>Lure &amp; region${active ? '<span class="refine-active"> · Filtered</span>' : ""}</summary>
+      ${refineFiltersHtml(true)}${viewToggleHtml(true)}
+    </details>
   </div>`;
 }
 function alcoveHtml(fish, caught, summary) {
@@ -422,8 +498,6 @@ function alcoveHtml(fish, caught, summary) {
 }
 function fishCardHtml(fish, caught) {
   return `<article class="panel${caught ? "-gold caught" : ""} fish-card" data-card="${fish.id}">
-    <button type="button" class="card-toggle" data-toggle="${fish.id}" aria-pressed="${caught}"
-      aria-label="${caught ? "Untick" : "Tick"} ${esc(fish.name)} as caught"></button>
     <button type="button" class="card-picture" data-open="${fish.id}"
       aria-label="Open guide for ${esc(fish.name)}: map, spot and lure">
       ${alcoveHtml(fish, caught, false)}
@@ -431,22 +505,32 @@ function fishCardHtml(fish, caught) {
     </button>
     <div class="card-body">
       <p class="card-top"><span class="card-num">#${fish.num}</span>
-      ${caught ? `<span class="card-caught">${icon("check")}Caught</span>` : ""}</p>
+      </p>
       <h3 class="card-name">${esc(fish.name)}</h3>
       <p class="card-location">${icon("pin")}<span>${esc(fish.location)}</span></p>
       <p class="card-badges">${lureBadgesHtml(fish, 16)}</p>
       ${fish.unconfirmed ? `<p class="card-note" title="${esc(fish.unconfirmed)}">${esc(fish.unconfirmed)}</p>` : ""}
     </div>
-    <span class="card-checkbox" aria-hidden="true">${icon("check")}</span>
+    <button type="button" class="card-catch" id="catch-${fish.id}" data-toggle="${fish.id}" aria-pressed="${caught}"
+      aria-label="Mark ${esc(fish.name)} as ${caught ? "missing" : "caught"}">
+      <span class="card-checkbox" aria-hidden="true">${icon("check")}</span><span>${caught ? "Caught" : "Catch"}</span>
+    </button>
   </article>`;
 }
 function fishZoneHtml() {
   const caught = caughtSet();
   const visible = visibleFish();
-  let html = "";
+  let html = `<aside class="panel-gold corner-diamonds fishing-order" aria-labelledby="fishing-order-title">
+    <h2 id="fishing-order-title">Recommended fishing order</h2>
+    <ol class="fishing-order-steps">
+      ${[["standard", "Standard"], ["lava", "Lava"], ["lifeblood", "Lifeblood"]].map(([lure, label], i) =>
+        `<li><img src="${LURE_ICON[lure]}" alt="" width="24" height="24" aria-hidden="true"><span>${i + 1}. ${label}</span>${i < 2 ? icon("right", "order-arrow") : ""}</li>`).join("")}
+    </ol>
+    <p>Catch all Standard-lure fish first, then Lava, then Lifeblood. <strong>Work region by region</strong> to reduce backtracking.</p>
+  </aside>`;
   if (!store.state.hintDismissed && visible.length > 0) {
     html += `<div class="panel hint">
-      <p>Tap a fish picture for its map and guide. Tap the rest of the card to tick it caught.</p>
+      <p>Open a fish picture for its map. Use the catch button to mark your journal.</p>
       <button type="button" class="btn btn-ghost btn-icon" data-action="dismiss-hint" aria-label="Dismiss hint">${icon("x")}</button>
     </div>`;
   }
@@ -454,7 +538,7 @@ function fishZoneHtml() {
     html += `<div class="panel-gold corner-diamonds empty">
       <img src="images/ui/hornet.webp" alt="" aria-hidden="true" width="142" height="134">
       <h2>Nothing bites here.</h2>
-      <p>No fish for that store.search and filter. Clear them to see all 60 Reelbugs.</p>
+      <p>No fish for that search and filter. Clear them to see all 60 Reelbugs.</p>
       <button type="button" class="btn" data-action="show-all">Show all fish</button>
     </div>`;
   } else {
@@ -491,15 +575,15 @@ function fishZoneHtml() {
 }
 function searchFieldHtml(id) {
   return `<div class="search-wrap">
-    ${icon("store.search")}
-    <input class="search-input" id="${id}" type="store.search" value="${esc(store.search)}"
+    ${icon("search")}
+    <input class="search-input" id="${id}" type="search" value="${esc(store.search)}"
       placeholder="Search fish, place, or number" aria-label="Search fish, place, or number">
     <kbd class="search-kbd" aria-hidden="true">/</kbd>
   </div>`;
 }
 
 function renderShell() {
-  const caughtCount = store.state.caught.length;
+  const caughtCount = caughtSet().size;
   const showing = visibleFish().length;
   const line = lastImportLine();
   return `
@@ -512,10 +596,10 @@ function renderShell() {
         </div>
         <div class="search-desktop">${searchFieldHtml("fish-search")}</div>
         <button type="button" class="btn btn-save" data-action="open-import"
-          aria-label="Read my save: import caught fish from your Silksong save file"
+          aria-label="Read from save: import caught fish from your Silksong save file"
           title="Import caught fish from your save file, locally">
           <span class="save-tile" aria-hidden="true">${icon("save")}</span>
-          <span class="save-lines"><strong>Read my save</strong><span>Import from user1.dat</span></span>
+          <span class="save-lines"><strong>Read from save</strong><span>Import from user1.dat</span></span>
         </button>
         <button type="button" class="btn btn-outline" data-action="open-guide"
           aria-label="Open the fishing guide" title="Unlock, how to fish, best order, tips">
@@ -527,11 +611,11 @@ function renderShell() {
           <img src="images/ui/hornet-art.webp" alt="" aria-hidden="true" width="343" height="256">
           <div class="phone-brand"><p class="eyebrow">Sea of Sorrow</p><h1>Reeler&rsquo;s Rite</h1></div>
           <button type="button" class="btn btn-outline btn-icon" data-action="toggle-phone-search"
-            aria-label="${store.phoneSearchOpen ? "Close store.search" : "Search fish, place, or number"}"
-            aria-expanded="${store.phoneSearchOpen}">${icon(store.phoneSearchOpen ? "x" : "store.search")}</button>
+            aria-label="${store.phoneSearchOpen ? "Close search" : "Search fish, place, or number"}"
+            aria-expanded="${store.phoneSearchOpen}">${icon(store.phoneSearchOpen ? "x" : "search")}</button>
           <button type="button" class="btn btn-save-phone" data-action="open-import"
-            aria-label="Read my save: import caught fish from your Silksong save file">
-            <span class="save-tile" aria-hidden="true">${icon("save")}</span>Read my save
+            aria-label="Read from save: import caught fish from your Silksong save file">
+            <span class="save-tile" aria-hidden="true">${icon("save")}</span>Read from save
           </button>
           <button type="button" class="btn btn-outline btn-icon" data-action="open-guide"
             aria-label="Open the fishing guide">${icon("book")}</button>
@@ -563,17 +647,16 @@ function renderShell() {
         <div class="fish-scroll" id="fish-scroll">${fishZoneHtml()}</div>
       </main>
     </div>
-    ${store.undoCaught !== null ? `
-    <div class="panel-gold corner-diamonds undo-toast" role="status">
-      <p>Progress reset. ${store.undoCaught.length} tick${store.undoCaught.length === 1 ? "" : "s"} cleared.</p>
-      <button type="button" class="btn" data-action="undo-reset">${icon("undo")}Undo</button>
-      <button type="button" class="btn btn-ghost btn-icon" data-action="dismiss-undo" aria-label="Dismiss">${icon("x")}</button>
-    </div>` : ""}
+
   </div>
+  ${store.importNotice ? `<div class="panel-gold corner-diamonds import-notice">
+    <p role="status">${esc(store.importNotice)}</p>
+    ${store.undoImport ? '<button type="button" class="btn btn-outline" data-action="undo-import">Undo import</button>' : ""}
+    <button type="button" class="btn btn-ghost btn-icon" data-action="dismiss-import-notice" aria-label="Dismiss import message">${icon("x")}</button>
+  </div>` : ""}
   <dialog class="app-dialog fish-dialog" id="fish-dialog" aria-label="Fish guide"></dialog>
   <dialog class="app-dialog guide-dialog" id="guide-dialog" aria-label="Guide and tips"></dialog>
-  <dialog class="app-dialog import-dialog" id="import-dialog" aria-label="Read my save"></dialog>
-  <dialog class="app-dialog reset-dialog" id="reset-dialog" aria-label="Reset all progress"></dialog>`;
+  <dialog class="app-dialog import-dialog" id="import-dialog" aria-labelledby="save-reader-title"></dialog>`;
 }
 
 
@@ -592,6 +675,7 @@ function openFishDialog(id) {
   renderFishDialog();
   const dialog = document.getElementById("fish-dialog");
   if (!dialog.open) dialog.showModal();
+  renderStorageStatus();
 }
 function renderFishDialog() {
   const fish = FISH_BY_ID.get(selectedId);
@@ -609,7 +693,8 @@ function renderFishDialog() {
     <div class="fish-dialog-grid">
       <figure class="fish-map-figure">
         <div class="fish-map-frame">
-          <img src="${fishMap(fish)}" width="640" height="360"
+          <p class="map-loading" data-map-loading>Loading map...</p>
+          <img src="${fishMap(fish)}" width="640" height="360" data-map-img
             alt="Spot panel showing where to catch ${esc(fish.name)}: ${esc(fish.location)}">
         </div>
         <figcaption>
@@ -640,12 +725,22 @@ function renderFishDialog() {
     </div>
   </div>`;
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  const mapImg = dialog.querySelector("[data-map-img]");
+  const mapLoading = dialog.querySelector("[data-map-loading]");
+  if (mapImg && mapLoading) {
+    if (mapImg.complete && mapImg.naturalWidth > 0) mapLoading.remove();
+    else {
+      mapImg.addEventListener("load", () => mapLoading.remove(), { once: true });
+      mapImg.addEventListener("error", () => { mapLoading.textContent = "Map picture did not load. Reload the page to try again."; }, { once: true });
+    }
+  }
   dialog.querySelectorAll("[data-nav]").forEach((b) =>
     b.addEventListener("click", () => navigateFish(Number(b.dataset.nav))));
   dialog.querySelector("[data-mark]").addEventListener("click", () => {
     callbacks.onToggleFish(fish.id);
-    renderFishDialog();
+    openFishDialog(fish.id);
   });
+  renderStorageStatus();
 }
 function navigateFish(direction) {
   const index = FISH.findIndex((f) => f.id === selectedId);
@@ -657,16 +752,19 @@ function navigateFish(direction) {
 
 let guideTab = "unlock";
 let guidePage = 0;
+let bossSpoilersRevealed = false;
 function guidePageSize() { return window.innerWidth < 640 ? 3 : 4; }
 function openGuideDialog() {
+  bossSpoilersRevealed = false;
   renderGuideDialog();
   const dialog = document.getElementById("guide-dialog");
   if (!dialog.open) dialog.showModal();
+  renderStorageStatus();
 }
 function renderGuideDialog() {
   const dialog = document.getElementById("guide-dialog");
   if (!dialog) return;
-  const caughtCount = store.state.caught.length;
+  const caughtCount = caughtSet().size;
   const next = MILESTONES.find((m) => caughtCount < m.count);
   const strip = MILESTONES.map((m) => {
     const hit = caughtCount >= m.count;
@@ -681,16 +779,25 @@ function renderGuideDialog() {
   const tabs = Object.entries(GUIDE).map(([id, tab]) =>
     `<button type="button" role="tab" data-guide-tab="${id}" aria-selected="${guideTab === id}">${tab.label}</button>`).join("");
   let panel = "";
-  if (guideTab === "sources") {
+  if (guideTab === "boss" && !bossSpoilersRevealed) {
+    panel = `<section class="panel-gold corner-diamonds spoiler-gate" aria-labelledby="spoiler-heading">
+      ${icon("book")}
+      <p class="eyebrow">Spoiler warning</p>
+      <h3 id="spoiler-heading">A secret encounter</h3>
+      <p>This section reveals a hidden boss, its location, how to reach it, and its rewards.</p>
+      <button type="button" class="btn" data-reveal-boss>Reveal spoilers</button>
+      <p class="spoiler-note">Hidden again when you reopen the guide.</p>
+    </section>`;
+  } else if (guideTab === "sources") {
     panel = `<div class="sources-panel">
       <p>Fan-made checklist, not affiliated with Team Cherry. Game art belongs to Team Cherry.
-        Fish data, icons, screenshots and maps via Game Checklists. Launch-week guides disagree
-        on three lures, those fish are flagged.</p>
-      <p>Your ticks live in this browser only. Read my save decrypts your save file on your
+        Fish data, icons, screenshots and maps via Game Checklists. Lures verified:
+        46 Standard, 9 Lava, 5 Lifeblood.</p>
+      <p>Your ticks live in this browser only. Read from save decrypts your save file on your
         device, nothing is uploaded and your save is never modified.</p>
-      <div class="sources-reset">
-        <button type="button" class="btn btn-danger-outline" data-action="open-reset">Reset all progress</button>
-        <p>Clears every tick. You can undo straight after.</p>
+      <div class="sources-import">
+        <button type="button" class="btn btn-outline" data-action="open-import">${icon("save")}Read from save</button>
+        <p>Read your Silksong save file to restore or update your catches.</p>
       </div>
     </div>`;
   } else {
@@ -714,7 +821,7 @@ function renderGuideDialog() {
             aria-pressed="${done}" aria-label="${done ? "Untick" : "Tick"} step ${index + 1}: ${esc(item)}">${inner}</button></li>`
         : `<li><div class="panel guide-row">${inner}</div></li>`;
     }).join("");
-    panel = `<ol class="guide-list">${rows}</ol>
+    panel = `${guideTab === "boss" ? '<button type="button" class="btn btn-outline spoiler-hide" data-hide-boss>Hide spoilers</button>' : ""}<ol class="guide-list">${rows}</ol>
       ${pageCount > 1 ? `<div class="pager">
         <button type="button" class="btn btn-outline btn-icon" data-guide-page="-1" aria-label="Previous page" ${guidePage === 0 ? "disabled" : ""}>${icon("left")}</button>
         <span class="page-label">Page ${guidePage + 1} of ${pageCount}</span>
@@ -737,8 +844,21 @@ function renderGuideDialog() {
     </div>
   </div>`;
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  const revealBoss = dialog.querySelector("[data-reveal-boss]");
+  if (revealBoss) revealBoss.addEventListener("click", () => {
+    bossSpoilersRevealed = true; guidePage = 0; renderGuideDialog();
+    dialog.querySelector("[data-hide-boss]").focus();
+  });
+  const hideBoss = dialog.querySelector("[data-hide-boss]");
+  if (hideBoss) hideBoss.addEventListener("click", () => {
+    bossSpoilersRevealed = false; guidePage = 0; renderGuideDialog();
+    dialog.querySelector("[data-reveal-boss]").focus();
+  });
   dialog.querySelectorAll("[data-guide-tab]").forEach((b) =>
-    b.addEventListener("click", () => { guideTab = b.dataset.guideTab; guidePage = 0; renderGuideDialog(); }));
+    b.addEventListener("click", () => {
+      if (guideTab !== b.dataset.guideTab) bossSpoilersRevealed = false;
+      guideTab = b.dataset.guideTab; guidePage = 0; renderGuideDialog();
+    }));
   dialog.querySelectorAll("[data-guide-page]").forEach((b) =>
     b.addEventListener("click", () => { guidePage += Number(b.dataset.guidePage); renderGuideDialog(); }));
   dialog.querySelectorAll("[data-guide-check]").forEach((b) =>
@@ -748,30 +868,9 @@ function renderGuideDialog() {
         ? store.state.guideChecks.filter((x) => x !== id) : [...store.state.guideChecks, id];
       saveState(); renderGuideDialog();
     }));
-  const resetBtn = dialog.querySelector('[data-action="open-reset"]');
-  if (resetBtn) resetBtn.addEventListener("click", () => { dialog.close(); openResetDialog(); });
-}
-
-/* ---------- Reset dialog ---------- */
-function openResetDialog() {
-  const dialog = document.getElementById("reset-dialog");
-  dialog.innerHTML = `
-    <h2 class="dialog-title">Reset all progress?</h2>
-    <p class="dialog-desc">Every tick will be cleared. You can undo straight after, or import your save again any time.</p>
-    <div class="reset-actions">
-      <button type="button" class="btn" data-reset-yes>Yes, reset</button>
-      <button type="button" class="btn btn-outline" data-close>Keep my fish</button>
-    </div>`;
-  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
-  dialog.querySelector("[data-reset-yes]").addEventListener("click", () => {
-    store.undoCaught = [...store.state.caught];
-    store.state.caught = [];
-    store.state.lastImport = null;
-    saveState();
-    dialog.close();
-    callbacks.onRerender();
-  });
-  if (!dialog.open) dialog.showModal();
+  const importBtn = dialog.querySelector('[data-action="open-import"]');
+  if (importBtn) importBtn.addEventListener("click", () => { dialog.close(); openImportDialog(); });
+  renderStorageStatus();
 }
 
 /* ---------- AES-256 ECB decrypt (for save files) ----------
@@ -782,24 +881,73 @@ let importResult = null;
 let importError = null;
 let importBusy = false;
 let importPage = 0;
-let importChosen = {};
+let importChosen = Object.create(null);
 let confirmReplace = false;
 let pathCopied = false;
+let pathCopyError = false;
+let importReviewAll = false;
+let confirmLocalReset = false;
+let localResetError = "";
+
+function resetLocalData() {
+  if (importBusy || !confirmLocalReset) return false;
+  // Remove only this checklist's record; other apps on the same host are untouched.
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    localResetError = "Could not clear browser storage. Allow site storage, then try again.";
+    renderImportDialog();
+    return false;
+  }
+  store.state = defaultState();
+  store.search = "";
+  store.phoneSearchOpen = false;
+  store.refineOpen = false;
+  store.undoImport = null;
+  store.importNotice = "Local journal cleared. Start fresh or read a save.";
+  storageWarning = ""; storageDirty = false; storageSaved = false;
+  guideTab = "unlock"; guidePage = 0; selectedId = null; bossSpoilersRevealed = false;
+  importResult = null; importError = null; importChosen = Object.create(null);
+  importPage = 0; importReviewAll = false; confirmReplace = false;
+  pathCopied = false; pathCopyError = false; confirmLocalReset = false; localResetError = "";
+  document.getElementById("import-dialog").close();
+  callbacks.onRerender();
+  renderStorageStatus();
+  return true;
+}
+
+function localResetHtml() {
+  return `<section class="local-journal" aria-label="Local journal data">
+    ${confirmLocalReset ? `<div class="local-reset-confirm" role="group" aria-labelledby="reset-local-title">
+      <h3 id="reset-local-title" tabindex="-1">Clear your local journal?</h3>
+      <p>This removes all catches, guide checks, filters, remembered fish names and import history from this browser. This cannot be undone. Your game save stays untouched.</p>
+      ${localResetError ? `<p class="import-error" role="alert">${esc(localResetError)}</p>` : ""}
+      <div class="local-reset-actions">
+        <button type="button" class="btn btn-danger-outline" data-reset-local-yes>Clear local data</button>
+        <button type="button" class="btn btn-outline" data-reset-local-cancel>Keep my journal</button>
+      </div>
+    </div>` : `<div><h3>Local journal</h3><p>Your checklist is saved in this browser.</p></div>
+      <button type="button" class="btn btn-danger-outline" data-reset-local ${importBusy ? "disabled" : ""}>Reset local data</button>`}
+  </section>`;
+}
 function importPageSize() { return window.innerWidth < 640 ? 4 : 8; }
 function openImportDialog() {
+  confirmLocalReset = false; localResetError = "";
   renderImportDialog();
   const dialog = document.getElementById("import-dialog");
   if (!dialog.open) dialog.showModal();
+  renderStorageStatus();
 }
 async function handleSaveFile(file) {
-  if (!file) return;
-  importBusy = true; importError = null; renderImportDialog();
+  if (!file || importBusy) return;
+  confirmLocalReset = false; localResetError = "";
+  importBusy = true; importError = null; confirmReplace = false; importReviewAll = false; renderImportDialog();
   try {
     if (file.size > 8 * 1024 * 1024) throw new Error("That file is over 8 MB. A Silksong save is well under that.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     importResult = parseSaveBytes(bytes, file.name, store.state.mappingCorrections);
     importPage = 0;
-    importChosen = {};
+    importChosen = Object.create(null);
     for (const entry of importResult.entries) {
       if (entry.fishId) importChosen[entry.codename] = entry.fishId;
     }
@@ -811,53 +959,104 @@ async function handleSaveFile(file) {
     renderImportDialog();
   }
 }
+let importApplying = false;
 function applyImport(mode) {
-  if (!importResult) return;
-  const ids = [...new Set(Object.values(importChosen))];
+  if (!importResult || importApplying || !["replace", "merge"].includes(mode)) return;
+  importApplying = true;
+  store.undoImport = {
+    caught: [...store.state.caught],
+    mappingCorrections: { ...store.state.mappingCorrections },
+    lastImport: store.state.lastImport && { ...store.state.lastImport },
+  };
+  // Only real fish ids tick. Empty picker values and unknown ids are
+  // dropped, duplicates collapse, unmapped codenames tick nothing.
+  const ids = [...new Set(Object.values(importChosen).filter((id) => FISH_BY_ID.has(id)))];
   store.state.caught = mode === "replace" ? ids : [...new Set([...store.state.caught, ...ids])];
-  for (const [codename, fishId] of Object.entries(importChosen)) {
-    store.state.mappingCorrections[codename] = fishId;
+  // Remember only picks the player actually changed from the default
+  // mapping. Saving every default as a correction would lock in wrong
+  // guesses and block future codename-map fixes from applying.
+  for (const entry of importResult.entries) {
+    const chosen = importChosen[entry.codename];
+    const defaultId = Object.hasOwn(CODENAME_MAP, entry.codename) ? CODENAME_MAP[entry.codename][0] : null;
+    if (["__proto__", "constructor", "prototype"].includes(entry.codename)) continue;
+    if (chosen && FISH_BY_ID.has(chosen) && chosen !== defaultId) {
+      store.state.mappingCorrections[entry.codename] = chosen;
+    } else {
+      delete store.state.mappingCorrections[entry.codename];
+    }
   }
-  store.state.lastImport = { at: new Date().toISOString(), slot: importResult.slotLabel, count: importResult.entries.length };
+  store.state.lastImport = { at: new Date().toISOString(), slot: importResult.slotLabel, count: ids.length };
+  store.importNotice = `Imported ${ids.length} catch${ids.length === 1 ? "" : "es"} from ${importResult.slotLabel}.`;
   saveState();
-  importResult = null; importChosen = {}; confirmReplace = false;
+  importResult = null; importChosen = Object.create(null); confirmReplace = false; importApplying = false;
   document.getElementById("import-dialog").close();
   callbacks.onRerender();
 }
 function renderImportDialog() {
   const dialog = document.getElementById("import-dialog");
   if (!dialog) return;
+  const previousShell = dialog.querySelector(".import-shell");
+  const previousScroll = previousShell ? previousShell.scrollTop : 0;
   let body = "";
   if (!importResult) {
     body = `
-      <ol class="import-steps">
-        <li>Quit the game first.</li>
-        <li>Press Win+R and paste the save folder path.</li>
-        <li>Open the numbered profile folder.</li>
-        <li>Pick user1.dat for slot 1, user2.dat for slot 2, and so on.</li>
-      </ol>
-      <div class="save-path-row">
-        <code class="save-path">${esc(SAVE_PATH)}</code>
-        <button type="button" class="btn btn-outline" data-copy-path>${icon("copy")}${pathCopied ? "Copied" : "Copy path"}</button>
-      </div>
-      <button type="button" class="drop-zone" data-drop-zone ${importBusy ? "disabled" : ""}>
-        ${icon("save")}
-        <strong>${importBusy ? "Reading save..." : "Drop your save file here"}</strong>
-        <span>or tap to pick a .dat, .bak, .json or .txt file</span>
-      </button>
-      ${importError ? `<p class="import-error" role="alert">${icon("alert")}${esc(importError)}</p>` : ""}`;
+      <div class="save-reader-grid">
+        <section class="save-reader-pick" aria-label="Choose a save">
+          <button type="button" class="drop-zone" data-drop-zone aria-busy="${importBusy}" ${importBusy ? "disabled" : ""}>
+            <span class="reader-seal" aria-hidden="true">${icon("save")}</span>
+            <strong>${importBusy ? "Reading your save…" : "Bring your catches into the journal"}</strong>
+            <span>Drop a Silksong save here, or browse your files.</span>
+            <span class="reader-choose">${importBusy ? "Deciphering your catches…" : "Choose save file"}${icon("right")}</span>
+            <span class="reader-formats">.dat · .bak · .json · .txt · up to 8 MB</span>
+          </button>
+          ${importError ? `<p class="import-error" role="alert">${icon("alert")}${esc(importError)}</p>` : ""}
+          <p class="reader-assurance">${icon("check")}Preview first. Your journal changes only when you apply.</p>
+        </section>
+        <aside class="save-reader-help" aria-label="Find your game save">
+          <p class="eyebrow">Before you begin</p>
+          <h3>Find your save</h3>
+          <ol class="import-steps">
+            <li><strong>Quit Silksong</strong><span>Make sure the game has finished saving.</span></li>
+            <li><strong>Open your save folder</strong><span>On Windows, press Win+R and paste the path below.</span></li>
+            <li><strong>Choose your slot</strong><span>Open the numbered profile folder. user1.dat is slot 1; user2.dat is slot 2.</span></li>
+          </ol>
+          <div class="save-path-row">
+            <code class="save-path" tabindex="0" aria-label="Windows save folder">${esc(SAVE_PATH)}</code>
+            <button type="button" class="btn btn-outline" data-copy-path>${icon("copy")}${pathCopied ? "Copied" : "Copy path"}</button>
+          </div>
+          ${pathCopyError ? '<p class="import-warning" role="status">Could not copy. Select the path above and copy it manually.</p>' : ""}
+          <details class="reader-other-platforms"><summary>macOS, Linux &amp; Steam Deck</summary>
+            <p>macOS</p><code>~/Library/Application Support/unity.Team-Cherry.Silksong/</code>
+            <p>Linux / Steam Deck</p><code>~/.config/unity3d/Team Cherry/Hollow Knight Silksong/</code>
+          </details>
+        </aside>
+      </div>`;
+
   } else {
     const r = importResult;
     const size = importPageSize();
-    const pageCount = Math.max(1, Math.ceil(r.entries.length / size));
+    const needsReview = (entry) => entry.confidence !== "confident" || !importChosen[entry.codename];
+    const reviewEntries = importReviewAll ? r.entries : r.entries.filter(needsReview);
+    const pageCount = Math.max(1, Math.ceil(reviewEntries.length / size));
     importPage = Math.min(importPage, pageCount - 1);
-    const pageEntries = r.entries.slice(importPage * size, importPage * size + size);
+    const pageEntries = reviewEntries.slice(importPage * size, importPage * size + size);
     const lavaHint = r.heldCount > 0 && r.depositedCount + r.heldCount >= 22 && !r.hasLavaLure
       ? ` Deposit the ${r.heldCount} in your bag at Saltbreak Manor to claim the Lava Lure.` : "";
+    // What applying will actually do, shown before the player commits.
+    // Merge keeps existing ticks, so stale manual ticks can inflate the
+    // total past what the save says. Replace matches the save exactly.
+    const chosenIds = [...new Set(Object.values(importChosen).filter((id) => FISH_BY_ID.has(id)))];
+    const unmappedCount = r.entries.filter((e) => !importChosen[e.codename]).length;
+    const checkCount = r.entries.filter(needsReview).length;
+    const currentCount = caughtSet().size;
+    const mergeCount = new Set([...store.state.caught, ...chosenIds]).size;
+    const removedCount = store.state.caught.filter((id) => !chosenIds.includes(id)).length;
+    const addedCount = chosenIds.filter((id) => !store.state.caught.includes(id)).length;
+    const lureLine = ` Lava Lure: ${r.hasLavaLure ? "yes" : "no"}. Lifeblood Lure: ${r.hasLifebloodLure ? "yes" : "no"}.`;
     const rows = pageEntries.map((entry) => {
       const fishId = importChosen[entry.codename];
       const fish = fishId ? FISH_BY_ID.get(fishId) : null;
-      const check = entry.confidence === "uncertain" || entry.confidence === "unmapped";
+      const check = needsReview(entry);
       const options = [`<option value="">Pick fish</option>`]
         .concat(FISH.map((f) => `<option value="${f.id}"${f.id === fishId ? " selected" : ""}>${f.num}. ${esc(f.name)}</option>`))
         .join("");
@@ -873,14 +1072,22 @@ function renderImportDialog() {
       </li>`;
     }).join("");
     body = `
-      <p class="import-summary" aria-live="polite">
-        <strong>Found ${r.entries.length} of 60 fish</strong> in ${esc(r.slotLabel)}
-        ${r.playHours !== null ? ` · ${r.playHours.toFixed(1)} hours` : ""}
+      <section class="panel-gold import-overview" aria-label="Import preview">
+        <p class="eyebrow">${esc(r.slotLabel)}</p>
+        <p class="import-total">${chosenIds.length}<span>/60 catches</span></p>
+        <p>${addedCount} new · ${removedCount} existing catch${removedCount === 1 ? "" : "es"} absent from this save</p>
+        <p class="import-change" role="status">Your journal: ${currentCount}/60. Add gives ${mergeCount}/60. Replace gives ${chosenIds.length}/60.</p>
+      </section>
+      ${unmappedCount ? `<p class="import-warning">${unmappedCount} fish will be skipped until you choose their names below.</p>` : ""}
+      <details class="import-file-details"><summary>Save details</summary><p>
+        ${r.depositedCount} deposited, ${r.heldCount} in your bag.${lureLine}${lavaHint}
+        ${typeof r.playHours === "number" ? ` · ${r.playHours.toFixed(1)} hours` : ""}
         ${r.version ? ` · version ${esc(r.version)}` : ""}
-        ${r.completion !== null ? ` · ${r.completion}% completion` : ""}.
-        ${r.depositedCount} deposited, ${r.heldCount} in your bag.${lavaHint}
-      </p>
+        ${typeof r.completion === "number" ? ` · ${r.completion}% completion` : ""}
+      </p></details>
       ${r.warnings.map((w) => `<p class="import-warning">${esc(w)}</p>`).join("")}
+      <div class="mapping-heading"><p>${checkCount ? `${checkCount} name${checkCount === 1 ? "" : "s"} to review` : "All fish names matched"}</p>
+        <button type="button" class="btn btn-outline" data-review-mappings aria-expanded="${importReviewAll}">${importReviewAll ? "Show names to review" : `Review all mappings (${r.entries.length})`}</button></div>
       <ul class="import-list">${rows}</ul>
       ${pageCount > 1 ? `<div class="pager">
         <button type="button" class="btn btn-outline btn-icon" data-import-page="-1" aria-label="Previous page of imported fish" ${importPage === 0 ? "disabled" : ""}>${icon("left")}</button>
@@ -896,25 +1103,51 @@ function renderImportDialog() {
         </div>
       </div>` : `
       <div class="import-actions">
-        <button type="button" class="btn" data-apply="merge">Add to my checklist</button>
-        <button type="button" class="btn btn-outline" data-confirm-replace>Replace checklist</button>
+        <button type="button" class="import-choice primary" data-apply="merge"><span class="choice-heading">${icon("check")}Add new catches</span>
+          <strong>${mergeCount}<small>/60 in your journal</small></strong><span>Keep your existing catches and add ${addedCount} new.</span></button>
+        <button type="button" class="import-choice" data-confirm-replace><span class="choice-heading">${icon("save")}Match this save</span>
+          <strong>${chosenIds.length}<small>/60 in your journal</small></strong><span>Replace your catches. ${removedCount} existing catch${removedCount === 1 ? "" : "es"} will be removed.</span></button>
+      </div>
+      <div class="reader-back-row">
         <button type="button" class="btn btn-ghost" data-pick-another>Pick another file</button>
       </div>`}`;
   }
   dialog.innerHTML = `<div class="import-shell">
-    <button type="button" class="btn btn-ghost btn-icon dialog-close" data-close aria-label="Close">${icon("x")}</button>
-    <div>
-      <h2 class="dialog-title import-title">
-        <span class="save-tile" aria-hidden="true">${icon("save")}</span>Read my save
-      </h2>
-      <p class="dialog-desc">Import caught Reelbugs from your Silksong save. The file is decrypted in your browser
-        only, never uploaded, and your save is never modified.</p>
-    </div>
-    ${body}
-    <input type="file" id="save-file-input" accept=".dat,.bak,.json,.txt" class="sr-only"
+    <header class="reader-header">
+      <div class="reader-heading">
+        <img src="images/ui/hornet.webp" alt="" width="142" height="134" aria-hidden="true">
+        <div><p class="eyebrow">Reeler’s journal</p><h2 class="dialog-title import-title" id="save-reader-title">Read from save</h2></div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-icon" data-close aria-label="Close save reader">${icon("x")}</button>
+    </header>
+    <ol class="reader-stages" aria-label="Import steps">
+      <li${!importResult ? ' aria-current="step"' : ' class="complete"'}><span>${importResult ? icon("check") : "1"}</span>Choose save</li>
+      <li${importResult ? ' aria-current="step"' : ''}><span>2</span>Review &amp; import</li>
+    </ol>
+    <div class="reader-content">${body}</div>
+    <footer class="reader-footer">
+      <p>${icon("check")}Read on your device. Never uploaded. Game saves are never modified.</p>
+      <span>Journal: ${caughtSet().size}/60</span>
+    </footer>
+    ${localResetHtml()}
+    <input type="file" id="save-file-input" accept=".dat,.bak,.json,.txt" class="sr-only" tabindex="-1"
       aria-label="Choose your Silksong save file">
   </div>`;
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  const resetBtn = dialog.querySelector("[data-reset-local]");
+  if (resetBtn) resetBtn.addEventListener("click", () => {
+    if (importBusy) return;
+    confirmLocalReset = true; localResetError = "";
+    renderImportDialog();
+    dialog.querySelector("[data-reset-local-cancel]").focus();
+  });
+  const resetYes = dialog.querySelector("[data-reset-local-yes]");
+  if (resetYes) resetYes.addEventListener("click", resetLocalData);
+  const resetCancel = dialog.querySelector("[data-reset-local-cancel]");
+  if (resetCancel) resetCancel.addEventListener("click", () => {
+    confirmLocalReset = false; localResetError = ""; renderImportDialog();
+    dialog.querySelector("[data-reset-local]").focus();
+  });
   const input = dialog.querySelector("#save-file-input");
   input.addEventListener("change", () => handleSaveFile(input.files[0]));
   const drop = dialog.querySelector("[data-drop-zone]");
@@ -928,14 +1161,24 @@ function renderImportDialog() {
     });
   }
   const copyBtn = dialog.querySelector("[data-copy-path]");
-  if (copyBtn) copyBtn.addEventListener("click", () => {
-    if (navigator.clipboard) navigator.clipboard.writeText(SAVE_PATH);
-    pathCopied = true; renderImportDialog();
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    pathCopied = false; pathCopyError = false;
+    try {
+      await navigator.clipboard.writeText(SAVE_PATH);
+      pathCopied = true;
+    } catch {
+      pathCopyError = true;
+    }
+    renderImportDialog();
+    dialog.querySelector("[data-copy-path]").focus();
   });
   dialog.querySelectorAll("[data-import-select]").forEach((sel) =>
     sel.addEventListener("change", () => {
-      importChosen[sel.dataset.importSelect] = sel.value;
+      if (sel.value) importChosen[sel.dataset.importSelect] = sel.value;
+      else delete importChosen[sel.dataset.importSelect];
       renderImportDialog();
+      const field = [...dialog.querySelectorAll("[data-import-select]")].find((item) => item.dataset.importSelect === sel.dataset.importSelect);
+      if (field) field.focus();
     }));
   dialog.querySelectorAll("[data-import-page]").forEach((b) =>
     b.addEventListener("click", () => { importPage += Number(b.dataset.importPage); renderImportDialog(); }));
@@ -947,8 +1190,15 @@ function renderImportDialog() {
   if (cancelBtn) cancelBtn.addEventListener("click", () => { confirmReplace = false; renderImportDialog(); });
   const anotherBtn = dialog.querySelector("[data-pick-another]");
   if (anotherBtn) anotherBtn.addEventListener("click", () => {
-    importResult = null; importChosen = {}; confirmReplace = false; renderImportDialog();
+    importResult = null; importChosen = Object.create(null); confirmReplace = false; renderImportDialog();
   });
+  const reviewBtn = dialog.querySelector("[data-review-mappings]");
+  if (reviewBtn) reviewBtn.addEventListener("click", () => {
+    importReviewAll = !importReviewAll; importPage = 0; renderImportDialog();
+    dialog.querySelector("[data-review-mappings]").focus();
+  });
+  dialog.querySelector(".import-shell").scrollTop = previousScroll || 0;
+  renderStorageStatus();
 }
 
 /* ---------- Backdrop click closes, focus returns ---------- */
@@ -987,6 +1237,7 @@ function setDialogOpener(element) { dialogOpener = element; }
 function render() {
   document.getElementById("app").innerHTML = renderShell();
   bindEvents();
+  renderStorageStatus();
 }
 
 // Re-render after a tick or filter change without losing the player's
@@ -994,10 +1245,24 @@ function render() {
 function rerenderKeepScroll() {
   const scroller = document.getElementById("fish-scroll");
   const scrollTop = scroller ? scroller.scrollTop : 0;
-  const activeId = document.activeElement && document.activeElement.id;
+  const active = document.activeElement;
+  const activeId = active && active.id;
+  const activeFilter = active && active.dataset && active.dataset.filter;
   render();
   const next = document.getElementById("fish-scroll");
   if (next) next.scrollTop = scrollTop;
+  if (activeFilter) {
+    const button = [...document.querySelectorAll("[data-filter]")].find((item) => item.dataset.filter === activeFilter && item.getClientRects().length);
+    if (button) button.focus({ preventScroll: true });
+  }
+  if (activeId && activeId !== "fish-search" && activeId !== "fish-search-phone") {
+    const control = document.getElementById(activeId);
+    if (control) control.focus({ preventScroll: true });
+    else if (activeId.startsWith("catch-")) {
+      const nextCatch = document.querySelector(".card-catch");
+      if (nextCatch) nextCatch.focus({ preventScroll: true });
+    }
+  }
   if (activeId === "fish-search" || activeId === "fish-search-phone") {
     const input = document.getElementById(activeId);
     if (input) {
@@ -1008,6 +1273,7 @@ function rerenderKeepScroll() {
 }
 
 function toggleFish(id) {
+  store.undoImport = null; store.importNotice = "";
   const caught = store.state.caught;
   store.state.caught = caught.includes(id)
     ? caught.filter((other) => other !== id)
@@ -1017,6 +1283,18 @@ function toggleFish(id) {
 }
 
 const ACTIONS = {
+  "undo-import": () => {
+    if (!store.undoImport) return;
+    Object.assign(store.state, store.undoImport);
+    store.undoImport = null;
+    store.importNotice = "Import undone. Previous catches restored.";
+    saveState();
+    rerenderKeepScroll();
+  },
+  "dismiss-import-notice": () => {
+    store.undoImport = null; store.importNotice = "";
+    rerenderKeepScroll();
+  },
   "open-guide": (button) => { setDialogOpener(button); openGuideDialog(); },
   "open-import": (button) => { setDialogOpener(button); openImportDialog(); },
   "dismiss-hint": () => {
@@ -1027,6 +1305,8 @@ const ACTIONS = {
   "show-all": () => {
     store.search = "";
     store.state.filter = "all";
+    store.state.lure = "all";
+    store.state.region = "all";
     saveState();
     rerenderKeepScroll();
   },
@@ -1039,20 +1319,19 @@ const ACTIONS = {
       if (input) input.focus();
     }
   },
-  "undo-reset": () => {
-    store.state.caught = store.undoCaught || [];
-    store.undoCaught = null;
-    saveState();
-    rerenderKeepScroll();
-  },
-  "dismiss-undo": () => {
-    store.undoCaught = null;
-    rerenderKeepScroll();
-  },
+
 };
 
 function bindEvents() {
   bindDialogBackdrop();
+  const refine = document.querySelector("[data-phone-refine]");
+  if (refine) refine.addEventListener("toggle", () => { store.refineOpen = refine.open; });
+  document.querySelectorAll("[data-refine]").forEach((select) =>
+    select.addEventListener("change", () => {
+      store.state[select.dataset.refine] = select.value;
+      saveState();
+      rerenderKeepScroll();
+    }));
   document.querySelectorAll("[data-toggle]").forEach((button) =>
     button.addEventListener("click", () => toggleFish(button.dataset.toggle)));
   document.querySelectorAll("[data-open]").forEach((button) =>
@@ -1117,5 +1396,84 @@ window.addEventListener("resize", () => {
   if (importer && importer.open) renderImportDialog();
 });
 
+// Other tabs share this journal. Refresh from storage rather than letting a
+// stale tab overwrite progress on its next tick. Unsaved local edits stay put.
+window.addEventListener("storage", (event) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  if (storageDirty) return;
+  const openDialog = document.querySelector("dialog[open]");
+  const openId = openDialog && openDialog.id;
+  const next = loadState();
+  if (storageWarning) { renderStorageStatus(); return; }
+  store.state = next;
+  store.undoImport = null; store.importNotice = "";
+  rerenderKeepScroll();
+  if (openId === "guide-dialog") openGuideDialog();
+  if (openId === "fish-dialog") openFishDialog(selectedId);
+  if (openId === "import-dialog") openImportDialog();
+});
+
+
+// ======================================================================
+// Picture loading protections
+// ======================================================================
+
+// A page left open across a site update can request picture files that
+// were replaced, and the browser shows a broken-image glyph. Retry each
+// failed picture once past the cache, then hide it cleanly and show one
+// reload note instead of broken glyphs everywhere.
+let pictureBannerShown = false;
+function showPictureReloadBanner() {
+  if (pictureBannerShown || document.querySelector(".picture-banner")) return;
+  pictureBannerShown = true;
+  const banner = document.createElement("div");
+  banner.className = "panel-gold corner-diamonds picture-banner";
+  banner.setAttribute("role", "status");
+  banner.innerHTML = `<p>Some pictures did not load. Reload the page to fetch the latest files.</p>
+    <button type="button" class="btn" data-picture-reload>Reload</button>
+    <button type="button" class="btn btn-ghost btn-icon" data-picture-dismiss aria-label="Dismiss">${icon("x")}</button>`;
+  banner.querySelector("[data-picture-reload]").addEventListener("click", () => location.reload());
+  banner.querySelector("[data-picture-dismiss]").addEventListener("click", () => banner.remove());
+  document.body.appendChild(banner);
+}
+document.addEventListener("error", (event) => {
+  const img = event.target;
+  if (!img || img.tagName !== "IMG") return;
+  if (!img.dataset.retried) {
+    img.dataset.retried = "1";
+    const src = img.getAttribute("src");
+    if (src) {
+      // Cache-bust only over http(s); query strings can break file:// paths.
+      img.src = location.protocol.startsWith("http")
+        ? src + (src.includes("?") ? "&" : "?") + "retry=1" : src;
+      return;
+    }
+  }
+  img.classList.add("img-failed");
+  showPictureReloadBanner();
+}, true);
+
+// Preload map pictures gently in the background so a fish popup never
+// waits on its map: delayed until after first paint, one at a time, low
+// priority, and skipped entirely on data-saver or 2G connections.
+function preloadMaps() {
+  const connection = navigator.connection;
+  if (connection && (connection.saveData ||
+      connection.effectiveType === "2g" || connection.effectiveType === "slow-2g")) return;
+  const urls = [...new Set(FISH.map((fish) => fishMap(fish)))];
+  let index = 0;
+  const next = () => {
+    if (index >= urls.length) return;
+    const img = new Image();
+    img.decoding = "async";
+    if ("fetchPriority" in img) img.fetchPriority = "low";
+    img.onload = img.onerror = () => setTimeout(next, 60);
+    img.src = urls[index++];
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(next, { timeout: 4000 });
+  else setTimeout(next, 1500);
+}
+
 initDialogs({ onToggleFish: toggleFish, onRerender: rerenderKeepScroll });
 render();
+setTimeout(preloadMaps, 1200);

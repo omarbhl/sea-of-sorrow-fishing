@@ -18,8 +18,8 @@ const MILESTONES = [
   { count: 60, reward: "Reeler's Memento and Angler achievement", short: "Reeler's Memento" },
 ];
 
-// All 60 Reelbugs in journal order. Three fish list two lures because
-// launch-week guides disagree; the note on those fish says what to try.
+// All 60 Reelbugs in journal order. Lure split verified 2026-12-13:
+// 46 Standard, 9 Lava (Skurklin and Smelg included), 5 Lifeblood.
 const FISH = [
   { id: "spindlefin", num: 1, name: "Spindlefin", spot: "The Pillars and Twin Isles",
     location: "The Pillars, or Twin Isles shore / submarine spot", lures: ["standard"], area: "sea", unconfirmed: null },
@@ -62,7 +62,7 @@ const FISH = [
   { id: "plasmamor", num: 20, name: "Plasmamor", spot: "Drowned Depths upper pools",
     location: "Drowned Depths, centre calm water / any water", lures: ["lifeblood"], area: "sea", unconfirmed: null },
   { id: "grand-sea-gel", num: 21, name: "Grand Sea Gel", spot: "Drowned Depths deepest pool",
-    location: "Drowned Depths, deepest / underground pool", lures: ["standard", "lifeblood"], area: "sea", unconfirmed: "Sources differ on the lure. Try Standard first, then Lifeblood." },
+    location: "Drowned Depths, deepest / underground pool", lures: ["standard"], area: "sea", unconfirmed: null },
   { id: "ladys-veil", num: 22, name: "Lady's Veil", spot: "Drowned Depths deepest pool",
     location: "Drowned Depths, deepest / underground pool", lures: ["standard"], area: "sea", unconfirmed: null },
   { id: "mosspuggle", num: 23, name: "Mosspuggle", spot: "Moss Grotto bottom",
@@ -82,7 +82,7 @@ const FISH = [
   { id: "lavaslig", num: 30, name: "Lavaslig", spot: "Deep Docks lava",
     location: "Deep Docks lava pools", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "skurklin", num: 31, name: "Skurklin", spot: "Far Fields",
-    location: "Far Fields, Fourth Chorus boss arena / lava pools", lures: ["standard", "lava"], area: "base", unconfirmed: "Sources differ: Standard from the arena, or Lava Lure in the lava pools. Try both." },
+    location: "Far Fields, Fourth Chorus boss arena / lava pools", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "salornia", num: 32, name: "Salornia", spot: "Far Fields",
     location: "Far Fields, Sprintmaster Swift race arena / cave", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "greyleaf", num: 33, name: "Greyleaf", spot: "Greymoor",
@@ -106,7 +106,7 @@ const FISH = [
   { id: "engel", num: 42, name: "Engel", spot: "High Halls",
     location: "High Halls, high-placed / upper tower waters only", lures: ["standard"], area: "base", unconfirmed: null },
   { id: "smelg", num: 43, name: "Smelg", spot: "Underworks Cauldron",
-    location: "The Underworks, the Cauldron", lures: ["standard", "lava"], area: "base", unconfirmed: "Sources differ on the lure. The Cauldron is lava, so try Lava if Standard fails." },
+    location: "The Underworks, the Cauldron", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "shardfin", num: 44, name: "Shardfin", spot: "Far Fields and Underworks",
     location: "Far Fields Fourth Chorus arena lava, or Underworks Cauldron", lures: ["lava"], area: "base", unconfirmed: null },
   { id: "crust-urchin", num: 45, name: "Crust Urchin", spot: "The Slab",
@@ -179,8 +179,8 @@ const GUIDE = {
   tips: {
     label: "Tips",
     items: [
-      "Best order: clear standard-lure sea and base-game waters first. That pool passes both 22 and 36.",
-      "Mop up Lava and Lifeblood species last to avoid backtracking.",
+      "Recommended order: catch all Standard-lure fish first, then Lava, then Lifeblood. Standard catches alone can take you past the 22- and 36-species rewards.",
+      "Work region by region within each lure type to reduce backtracking. Use Group by spot and the Missing filter to finish nearby fishing spots before moving on.",
       "Scradlug: only below the Slubberlug platforms in Bilewater.",
       "Squarb: Greymoor Craw Lake, not the Bellway pool. Ooglig: Wisp Thicket left pool only.",
       "Grand Sea Gel and Lady's Veil: deepest Drowned Depths pool.",
@@ -189,7 +189,7 @@ const GUIDE = {
     ],
   },
   boss: {
-    label: "Boss", checkPrefix: "boss",
+    label: "Secret", checkPrefix: "boss",
     items: [
       "Plasmidia needs the Lifeblood Lure, so 36 species, not all 60.",
       "Drowned Depths: follow the waterfalls down to the pond at the very bottom. Blue lifeblood butterflies mark it.",
@@ -201,19 +201,53 @@ const GUIDE = {
   sources: { label: "Sources", items: [] },
 };
 
-// Save files use internal codenames, not display names. Confidence matters:
-// uncertain rows are flagged in the import preview so the player can correct
-// them, and corrections are remembered in localStorage.
+// Save files use internal codenames, not display names. This map was
+// verified 2026-12-13 against the game sprite filenames published by
+// hollowsilk.gg (ss-items-rb_<codename>.webp on each Reelbug page) and
+// against a real 52-species save: every codename in that save maps to a
+// distinct fish, and the 8 fish absent from the save are exactly the 8
+// whose codenames are absent. Earlier elimination guesses were wrong
+// (Seahorse is Sorsha, not Shell Hermit; Redleaf is Greyleaf, not
+// Greenleaf; Kite is Mandara, not Fleur; and so on).
+// Rows marked probable: codename sourced from the sprite filename, but
+// the exact save-file spacing is inferred because that fish was not in
+// the reference save. They stay flagged in the import preview.
+// A player confirmed Hermit Point as Cone Hermit. Other likely Pod/Cone
+// Hermit aliases remain uncertain until confirmed.
+// A codename with no row here ticks nothing until the player picks a fish.
 const CODENAME_MAP = {
   "Spindle": ["spindlefin", "confident"], "Sea Slug": ["slig", "confident"],
   "Prawn Baby": ["squibble", "confident"], "Flit": ["flinnlin", "confident"],
   "Sea Crab": ["sea-criggle", "confident"], "Urchin": ["salt-urchin", "confident"],
-  "Cucumber": ["cuegong", "confident"], "Seahorse": ["shell-hermit", "probable"],
-  "Worm": ["pod-hermit", "probable"], "Kelp Jelly": ["cone-hermit", "probable"],
-  "Jelly": ["red-grendis", "probable"], "Mosquito Larva": ["greyleaf", "probable"],
-  "Moss": ["mosspuggle", "confident"], "Greyrag": ["raggle", "confident"],
-  "Scuttler": ["scutter", "confident"], "Mosquito Spit Larva": ["spit-squittle", "confident"],
-  "White Flit": ["whitewing", "confident"], "Redleaf": ["greenleaf", "uncertain"],
-  "Bone Worm Tiny": ["pendralin", "uncertain"], "Gourd": ["squarb", "uncertain"],
-  "Redwing": ["salornia", "uncertain"], "Dragonfly": ["engel", "uncertain"],
+  "Cucumber": ["cuegong", "confident"],
+  "Hermit Basic": ["shell-hermit", "probable"],
+  "Hermit Pod": ["pod-hermit", "uncertain"], "Pod Hermit": ["pod-hermit", "uncertain"],
+  "Hermit Point": ["cone-hermit", "confident"],
+  "Hermit Cone": ["cone-hermit", "uncertain"], "Cone Hermit": ["cone-hermit", "uncertain"],
+  "Red Crab": ["red-grendis", "probable"],
+  "Blue Prawn": ["plasmified-squibble", "confident"],
+  "Blue Tock": ["watertokk", "confident"], "Deep Jelly": ["plasmella", "confident"],
+  "Seahorse": ["sorsha", "confident"], "Worm": ["lydra", "confident"],
+  "Kelp Jelly": ["laoma", "confident"], "Jelly": ["sea-gel", "confident"],
+  "Blue Jelly": ["plasmified-gel", "confident"], "Deep Worm": ["plasmamor", "confident"],
+  "Grand Jelly": ["grand-sea-gel", "confident"], "Deep Fly": ["ladys-veil", "confident"],
+  "Moss": ["mosspuggle", "confident"], "Dragonfly": ["pendralin", "confident"],
+  "Bone Worm Tiny": ["chask", "confident"], "Bone Basic": ["marrowmunda", "confident"],
+  "Bone Worm": ["borne", "confident"], "Rock": ["chuttle", "confident"],
+  "Rock Glow": ["gem-chuttle", "confident"], "Tar Slug": ["lavaslig", "confident"],
+  "Bone Urchin": ["skurklin", "confident"], "Sail": ["salornia", "probable"],
+  "Redleaf": ["greyleaf", "confident"], "Greyrag": ["raggle", "confident"],
+  "Chunky": ["squarb", "probable"], "Wispcroak": ["ooglig", "confident"],
+  "Pondskater": ["pondpollo", "confident"], "Stick Insect": ["splinterswim", "confident"],
+  "Kite": ["mandara", "confident"], "Servitor": ["servitor-lis", "confident"],
+  "Gold Spindle": ["gildspindle", "confident"], "Angel": ["engel", "probable"],
+  "Cauldron Bug": ["smelg", "confident"], "Shardswimmer": ["shardfin", "confident"],
+  "Coralnut": ["crust-urchin", "confident"], "Iceshard": ["okara-kara", "confident"],
+  "Iceflake": ["mneminite", "confident"], "Grand Iceflake": ["mnemonodite", "confident"],
+  "Scuttler": ["scutter", "confident"], "Mucklip": ["mucklip", "confident"],
+  "Mosquito Larva": ["squittle", "confident"], "Swamp Worm": ["morg", "confident"],
+  "Muckbaby": ["scradlug", "confident"], "Goldsack": ["golsac", "confident"],
+  "Mosquito Spit Larva": ["spit-squittle", "confident"], "Gourd": ["gorrag", "confident"],
+  "Redwing": ["whitewing", "confident"], "White Flit": ["fleur", "confident"],
+  "Long Kite": ["floonid", "confident"], "Cloverleaf": ["greenleaf", "probable"],
 };

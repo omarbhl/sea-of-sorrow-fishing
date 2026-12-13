@@ -30,15 +30,27 @@ each one, and import your progress straight from your save file.
 - **Milestone tracker**: rewards at 12, 22, 36, and 60 species, with a silk thread progress bar
 - **Filters and search**: missing, caught, by lure, sea or base game, search by fish, place, or number
 - **Group by spot** so you can clear one pool at a time, or journal order if you prefer
-- **Built-in guide**: Linecaster unlock steps, how to fish, best order, stuck-fish tips, Plasmidia boss
+- **Built-in guide**: Linecaster unlock steps, how to fish, best order, stuck-fish tips, and a secret encounter behind a spoiler warning
 - **Phone friendly**: compact layout next to the game, big tap targets, keyboard accessible
 - **Zero dependencies**: plain HTML, CSS, and JavaScript. No build step, no npm install
 
 ## How to use
 
 1. Open the [checklist](https://omarbhl.github.io/sea-of-sorrow-fishing/).
-2. Tap a fish card to tick it caught. Tap its picture for the spot guide.
-3. Or press **Read my save** and drop in your save file to import everything at once.
+2. Use a fish's **Catch** button to mark it caught. Tap its picture for the spot guide.
+3. Or press **Read from save** and drop in your save file to import everything at once.
+4. Combine **Missing**, a lure, and a region to plan your next fishing spot.
+
+The import preview shows how many catches will be added or removed. Uncertain
+fish names appear for review; **Review all mappings** opens the full list.
+After applying an import, **Undo import** restores your previous catches and
+name corrections. Undo stays available in the current tab until you dismiss
+the message, edit a catch, apply another import, or receive changes from another tab.
+
+To start fresh, open **Read from save** and choose **Reset local data** at the
+bottom. After confirmation, it removes this checklist's browser record,
+including catches, guide checks, filters, name corrections and import history.
+It leaves your game saves and other sites' data untouched. Reset cannot be undone.
 
 <details>
 <summary><strong>Where is my save file?</strong></summary>
@@ -70,12 +82,24 @@ Deliver new species to Saltservant Scratch at Saltbreak Manor:
 | 36 | Bedchamber Key, Lifeblood Lure inside |
 | 60 | Reeler's Memento and the Angler achievement |
 
-> Tip: clear standard-lure sea and base-game waters first. That pool alone
-> passes both 22 and 36. Mop up Lava and Lifeblood species last.
+> Tip: catch all Standard-lure fish first, then Lava, then Lifeblood.
+> Work region by region within each lure type to reduce backtracking.
+> Use **Group by spot** and **Missing** to finish nearby fishing spots before moving on.
 
 ## Run locally
 
 Open `index.html`. That is it.
+
+Progress is stored per browser and site address. Use the same address each time;
+opening the file directly and visiting the hosted site use separate storage.
+If saving is blocked or storage is full, the checklist shows a warning and a
+**Retry saving** button. Keep the tab open until the retry succeeds.
+
+Run the persistence and save-reader regression checks with Node.js:
+
+```sh
+node --test tests/storage.test.cjs
+```
 
 ## Publish on GitHub Pages
 
