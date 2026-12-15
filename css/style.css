@@ -854,3 +854,7 @@ dialog.import-dialog { max-width: 960px; padding: 0; }
   .local-journal { align-items: flex-start; flex-direction: column; }
   .local-reset-actions > .btn { flex: 1; }
 }
+
+/* SEO guide text below the app. */
+.seo-guide{max-width:760px;margin:0 auto;padding:24px 20px 48px;color:#cdbfa5;font-size:15px;line-height:1.6}
+.seo-guide h2{color:#e8d5a8;font-family:Cinzel,serif;font-size:20px;margin:28px 0 8px}
